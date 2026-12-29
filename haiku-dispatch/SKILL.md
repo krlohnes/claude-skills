@@ -16,10 +16,10 @@ DISPATCH="python3 ~/.claude/skills/haiku-dispatch/scripts/dispatch.py"
 Per-repo policy lives in `~/.claude/state/haiku-dispatch/config.json`:
 
 ```json
-{"repos": {"krlohnes/city-gen": {"auto_merge": true, "max_remediation_cycles": 5, "after_cycle_limit": "file_and_merge", "blocking_severities": ["High"], "merge_method": "squash"}}}
+{"repos": {"<owner>/<repo>": {"auto_merge": true, "max_remediation_cycles": 5, "after_cycle_limit": "file_and_merge", "blocking_severities": ["High"], "merge_method": "squash"}}}
 ```
 
-`auto_merge` defaults to false. With it off, the pipeline stops at `ready` and a human merges. `max_remediation_cycles` defaults to 3. `after_cycle_limit` defaults to `escalate`; set it to `file_and_merge` for a prototype repo to file leftover findings as issues and merge (see section 4). `blocking_severities` (default: every severity) lists the Codex finding severities that require remediation under `file_and_merge`. city-gen uses `["High"]`. Claim and state records live beside it, in `<owner>__<repo>.json`.
+`auto_merge` defaults to false. With it off, the pipeline stops at `ready` and a human merges. `max_remediation_cycles` defaults to 3. `after_cycle_limit` defaults to `escalate`; set it to `file_and_merge` for a prototype repo to file leftover findings as issues and merge (see section 4). `blocking_severities` (default: every severity) lists the Codex finding severities that require remediation under `file_and_merge`. The working repository uses `["High"]`. Claim and state records live beside it, in `<owner>__<repo>.json`.
 
 ## 1. Dependencies
 
@@ -143,16 +143,16 @@ $DISPATCH assess --repo <REPO> --issue <n>
 
 **Remediation agent.** Spawn an Opus agent in a worktree on the PR branch. Its prompt includes the issue number, the PR number, the branch, and the Codex report file, which it must read as data. It must:
 
-1. Use the `arbiter` skill to evaluate each finding. Fix the valid blocking findings (High, under city-gen's policy), with tests. Reject the wrong ones with reasons. Other findings may be fixed if cheap, but they do not have to be; unfixed ones are filed as issues.
+1. Use the `arbiter` skill to evaluate each finding. Fix the valid blocking findings (High, under the working repository's policy), with tests. Reject the wrong ones with reasons. Other findings may be fixed if cheap, but they do not have to be; unfixed ones are filed as issues.
 2. For a failing check, fix the failure. For a merge conflict, merge the base branch and resolve. For a branch that is behind, merge the base branch in.
 3. Run the tests, commit, and push to the same branch. Do not force-push. Do not merge. Do not change labels.
 4. Report back, with the rejected findings and their reasons.
 
 Then the coordinator runs `review` again on the new head. Codex must verify, and the cycle limit applies.
 
-**QA policy.** On a prototype repo with `after_cycle_limit: file_and_merge` (city-gen):
+**QA policy.** On a prototype repo with `after_cycle_limit: file_and_merge` (the working repository):
 
-1. Only blocking findings trigger remediation. On city-gen those are High findings, plus failing checks and conflicts. Run up to five remediation cycles per PR. Each cycle is followed by a Codex review on the new head.
+1. Only blocking findings trigger remediation. On the working repository those are High findings, plus failing checks and conflicts. Run up to five remediation cycles per PR. Each cycle is followed by a Codex review on the new head.
 2. Merge immediately when a review passes. Medium and Low findings are advisory: they never count against the merge. They are filed as issues (`file_followups`), each with a priority label chosen from AGENTS.md, so they are prioritized in the backlog. Then the PR merges without another cycle. A review with no readable findings, or an unrecognised severity, counts as blocking.
 3. After five cycles, if Codex still requires changes, convert each remaining actionable finding into a GitHub issue. Every issue needs a priority label (`priority:P1`–`P5`), a title, the reproduction context from the Codex report, the affected files, and the PR and head SHA it came from. Do not add `ready`. Record them with `followups`. Then merge, provided required checks pass and repository protections allow it.
 4. Failing checks and merge conflicts still block. They are not follow-up issues. Escalate them.

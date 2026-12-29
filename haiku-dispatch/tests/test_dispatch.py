@@ -14,7 +14,7 @@ import dispatch  # noqa: E402
 from dispatch import (GitHubError, Issue, NotFound, Verdict, build_plan, check_problems,  # noqa: E402
                       decide, load_policy, parse_declaration, parse_verdict, Resolver)
 
-REPO = "krlohnes/city-gen"
+REPO = "example/working-repo"
 
 
 # --------------------------------------------------------------------------- fakes
@@ -406,7 +406,7 @@ class FileAndMergeTests(unittest.TestCase):
 
 
 class HighOnlyTests(unittest.TestCase):
-    """city-gen gates on High findings only. Medium and Low are filed as issues and do not loop."""
+    """The working repository gates on High findings only. Medium and Low are filed as issues and do not loop."""
     policy = {**dispatch.DEFAULT_POLICY, "auto_merge": True, "max_remediation_cycles": 5,
               "after_cycle_limit": "file_and_merge", "blocking_severities": ["High"]}
 
