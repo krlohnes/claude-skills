@@ -61,6 +61,25 @@ It re-evaluates every cycle and prints:
 
 The Monitor tool expires after a short window whatever timeout is requested. When it expires, re-arm it. Once re-armed, a plan run also picks up blocked issues that have since unblocked, because prerequisites are re-read every cycle.
 
+### Keeping the watch alive across compaction
+
+Do not rely on remembering to re-arm. Schedule a recurring re-arm check with CronCreate, so the watch comes back without a human or a fresh turn:
+
+1. Check CronList first. If a job whose prompt mentions `dispatch.py watch` for this repo already exists, do not create another.
+2. Otherwise create one with `CronCreate`, `recurring: true`, cron `3,13,23,33,43,53 * * * *`. It runs every 10 minutes, which is shorter than the Monitor window, so a gap after expiry is at most about 10 minutes plus scheduler lateness. Off-minute picks avoid :00 and :30.
+3. The prompt must be self-contained, because it runs after compaction. It should:
+   - run `ps -o pid,command -ax | grep "dispatch.py watch" | grep -v grep | grep -v zsh` and do nothing else if a watch is running;
+   - otherwise start the Monitor tool with the same description, `timeout_ms` 1800000, and the watch command from section 2;
+   - never start a second watch, kill processes, change labels or comment on GitHub;
+   - route any `PR_ACTION` or `CANDIDATE` event through this skill and AGENTS.md.
+
+Limits to tell the user:
+- CronCreate jobs are session-only. They survive compaction in the same session but end when Claude exits.
+- Recurring jobs auto-expire after 30 days.
+- Ticks run up to 50% of their period late, so a tick can be up to 5 minutes late.
+
+Put the cron job ID in the compaction summary, so the resumed session can check it with CronList and can cancel it with CronDelete when the run is finished.
+
 ## 3. Claim and dispatch
 
 ### Before each dispatch
