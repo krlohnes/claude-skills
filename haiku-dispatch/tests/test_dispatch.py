@@ -101,6 +101,30 @@ def plan_for(gh, ready=None, claims=None, max_concurrent=10):
     return build_plan(gh, REPO, max_concurrent, claims or {}, ready)
 
 
+class DispatchPriorityTests(unittest.TestCase):
+    def test_priority_before_capacity_with_active_and_blocked_work(self):
+        gh = FakeGh({
+            1: issue(1, labels=("ready", "priority:P1")),
+            2: issue(2, "Depends on: #80", labels=("ready", "priority:P0")),
+            3: issue(3, labels=("ready", "priority:P0")),
+            80: issue(80, labels=("ready", "priority:P0")),
+        })
+        plan = plan_for(gh, claims={"3": {"status": "running"}}, max_concurrent=2)
+        self.assertEqual([80], [d["number"] for d in plan["dispatch"]])
+        self.assertEqual([1], [d["number"] for d in plan["waiting_for_capacity"]])
+        self.assertEqual([2], [d["number"] for d in plan["blocked"]])
+
+    def test_direct_dependents_default_and_conflicting_labels(self):
+        gh = FakeGh({
+            1: issue(1, labels=("ready", "priority:P0", "priority:P5")),
+            2: issue(2), 3: issue(3), 4: issue(4, labels=("ready", "priority:P2")),
+            5: issue(5, "Depends on: #4"),
+        })
+        plan = plan_for(gh)
+        self.assertEqual([4, 2, 3, 1], [d["number"] for d in plan["dispatch"]])
+        self.assertTrue(any("conflicting priorities" in note for note in plan["notes"]))
+
+
 # --------------------------------------------------------------------------- declaration parsing
 
 class ParseDeclarationTests(unittest.TestCase):
@@ -152,14 +176,14 @@ class ExpectedGraphTests(unittest.TestCase):
     def test_5_done_releases_2_and_6(self):
         gh = FakeGh(*city_gen_graph(done={5}))
         plan = plan_for(gh)
-        self.assertEqual([d["number"] for d in plan["dispatch"]], [2, 6])
+        self.assertEqual([d["number"] for d in plan["dispatch"]], [6, 2])  # 6 unblocks 7 and 8
         blocked = {b["number"]: [w["number"] for w in b["waiting_on"]] for b in plan["blocked"]}
         self.assertEqual(blocked, {7: [6, 2], 8: [6], 9: [8], 10: [8]})
 
     def test_6_done_releases_8_even_with_2_open(self):
         gh = FakeGh(*city_gen_graph(done={5, 6}))
         plan = plan_for(gh)
-        self.assertEqual([d["number"] for d in plan["dispatch"]], [2, 8])
+        self.assertEqual([d["number"] for d in plan["dispatch"]], [8, 2])  # 8 unblocks 9 and 10
         blocked = {b["number"]: [w["number"] for w in b["waiting_on"]] for b in plan["blocked"]}
         self.assertEqual(blocked, {7: [2], 9: [8], 10: [8]})
 
