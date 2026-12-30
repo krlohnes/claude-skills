@@ -88,12 +88,12 @@ Run this before every claim, and again whenever a worker slot opens. A `CANDIDAT
 
 1. **Pull main.** In the main checkout (`<main checkout>`): `git pull --ff-only origin main`. If that fails, stop and report. Record the base SHA with `git rev-parse origin/main`.
 2. **Read AGENTS.md from main.** Use `git show origin/main:AGENTS.md`, not the working copy or a remembered version. Apply its sections on dispatch priority, issue dependencies, parallel work and current ticket boundaries.
-3. **Rank the eligible set.** Start from `plan`'s dispatch list only: ready, prerequisites satisfied, unclaimed. Order by priority label: `priority:P1` through `priority:P5`, lowest number first. An unlabeled issue counts as P2. Read the tier definitions from AGENTS.md on main each time, since they change. If an issue carries conflicting priority labels, flag it for cleanup and use the lower urgency. Within a tier, prefer the issue with the most direct open ready dependents, counting standalone `Depends on:` declarations only. Break remaining ties by lowest issue number.
+3. **Rank the eligible set.** Start from `plan`'s dispatch list only: ready, prerequisites satisfied, unclaimed. Order by priority label: `priority:P0` through `priority:P5`, lowest number first. An unlabeled issue counts as P2. Read the tier definitions from AGENTS.md on main each time, since they change. If an issue carries conflicting priority labels, flag it for cleanup and use the lower urgency. Within a tier, prefer the issue with the most direct open ready dependents, counting standalone `Depends on:` declarations only. Break remaining ties by lowest issue number.
 4. **Check parallel-work rules.** Check active claims in the dispatcher's state, open PRs and active branches. Never launch a second worker for an existing claim. If the candidate's ownership in AGENTS.md conflicts with an active claim (one writer per shared function or schema), leave it ready and take the next eligible issue. A shared file alone is not a conflict.
 5. **Claim the top candidate** with the command below. Then give its implementer the base SHA from step 1.
 6. **Report** any higher-priority issue that is blocked, with its blocker, and any deferred candidates with the reason.
 
-`dispatch.py` does not sort by priority yet. The coordinator applies steps 3 and 4 by hand from the plan output and AGENTS.md.
+`plan` and `watch` rank eligible issues before applying worker capacity. Take eligible P0 work at the next free slot. Check ownership before claiming and leave active workers in place. After updating the dispatcher, reload the local instructions and restart the watcher so it uses the new code.
 
 On `CANDIDATE #n`, after the steps above:
 
@@ -136,7 +136,7 @@ $DISPATCH assess --repo <REPO> --issue <n>
 | `remediate` | Run `$DISPATCH remediate --repo <REPO> --issue <n>`. It spends one cycle and prints the report path. Dispatch an Opus remediation agent (below). Then re-assess. |
 | `wait` | Nothing. Checks are pending. |
 | `ready` | Auto-merge is off for this repo. Report the PR to the user. Stop. |
-| `file_followups` | Under `file_and_merge`, either the cycle limit is spent with findings still open, or only advisory (non-blocking) findings remain. Each finding is filed as an issue before the PR merges. Spawn an Opus agent (below) to file one GitHub issue per remaining actionable finding. Then run `$DISPATCH followups --repo <REPO> --issue <n> --issues <a,b,...>`. It checks each issue is open, not labelled `ready`, and carries a `priority:P1`–`P5` label, and records it against this head. Then re-assess, which goes to `merge` when the gates pass. |
+| `file_followups` | Under `file_and_merge`, either the cycle limit is spent with findings still open, or only advisory (non-blocking) findings remain. Each finding is filed as an issue before the PR merges. Spawn an Opus agent (below) to file one GitHub issue per remaining actionable finding. Then run `$DISPATCH followups --repo <REPO> --issue <n> --issues <a,b,...>`. It checks each issue is open, not labelled `ready`, and carries a `priority:P0`–`P5` label, and records it against this head. Then re-assess, which goes to `merge` when the gates pass. |
 | `merge` | Run `$DISPATCH merge --repo <REPO> --issue <n>`. |
 | `escalate` | Run `$DISPATCH escalate --repo <REPO> --issue <n> --reason "..."` and report to the user. |
 | `merged` | Nothing left to do on the PR. |
@@ -154,7 +154,7 @@ Then the coordinator runs `review` again on the new head. Codex must verify, and
 
 1. Only blocking findings trigger remediation. On the working repository those are High findings, plus failing checks and conflicts. Run up to five remediation cycles per PR. Each cycle is followed by a Codex review on the new head.
 2. Merge immediately when a review passes. Medium and Low findings are advisory: they never count against the merge. They are filed as issues (`file_followups`), each with a priority label chosen from AGENTS.md, so they are prioritized in the backlog. Then the PR merges without another cycle. A review with no readable findings, or an unrecognised severity, counts as blocking.
-3. After five cycles, if Codex still requires changes, convert each remaining actionable finding into a GitHub issue. Every issue needs a priority label (`priority:P1`–`P5`), a title, the reproduction context from the Codex report, the affected files, and the PR and head SHA it came from. Do not add `ready`. Record them with `followups`. Then merge, provided required checks pass and repository protections allow it.
+3. After five cycles, if Codex still requires changes, convert each remaining actionable finding into a GitHub issue. Every issue needs a priority label (`priority:P0`–`P5`), a title, the reproduction context from the Codex report, the affected files, and the PR and head SHA it came from. Do not add `ready`. Record them with `followups`. Then merge, provided required checks pass and repository protections allow it.
 4. Failing checks and merge conflicts still block. They are not follow-up issues. Escalate them.
 5. After the merge, verify it reached main, close the issue as completed, and reevaluate eligible work.
 6. Do not leave a completed PR open. If a PR is complete and gates pass, merge it in the same turn.
