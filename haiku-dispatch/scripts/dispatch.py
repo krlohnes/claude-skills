@@ -345,9 +345,13 @@ def build_plan(gh, repo: str, max_concurrent: int, claims: dict, ready: list[int
     claimed_numbers = {int(k) for k, rec in claims.items() if rec["status"] in CLAIMED_STATUSES}
 
     eligible: list[Verdict] = []
+    dependents: dict[int, int] = {}
     for n in sorted(set(ready) - claimed_numbers):
         v = resolver.evaluate(n)
         plan["notes"].extend(v.notes)
+        if v.status != "error":
+            for dep in set(parse_declaration(resolver.issue(n).body).deps):
+                dependents[dep] = dependents.get(dep, 0) + 1
         if v.status == "error":
             plan["errors"].append({"number": n, "title": v.title, "messages": v.errors})
         elif v.status == "blocked":
@@ -355,6 +359,15 @@ def build_plan(gh, repo: str, max_concurrent: int, claims: dict, ready: list[int
         else:
             eligible.append(v)
 
+    # Rank the entire eligible set before plan and watch apply the worker limit.
+    def rank(v):
+        labels = set(resolver.issue(v.number).labels) & PRIORITY_LABELS
+        if len(labels) > 1:
+            plan["notes"].append(f"#{v.number}: conflicting priorities {sorted(labels)}, using lowest urgency")
+        priority = max((int(label[-1]) for label in labels), default=2)
+        return priority, -dependents.get(v.number, 0), v.number
+
+    eligible.sort(key=rank)
     for v in eligible[:capacity]:
         plan["dispatch"].append({"number": v.number, "title": v.title, "prerequisites": v.prerequisites,
                                  "branch": branch_name(v.number, v.title)})
@@ -944,7 +957,7 @@ def cmd_merge(args) -> int:
     return 0
 
 
-PRIORITY_LABELS = {f"priority:P{i}" for i in range(1, 6)}
+PRIORITY_LABELS = {f"priority:P{i}" for i in range(0, 6)}
 
 
 def cmd_followups(args) -> int:
@@ -982,7 +995,7 @@ def cmd_followups(args) -> int:
             if LABEL in issue.labels:
                 return refuse(f"follow-up #{n} carries ready; follow-ups must not be dispatched by label")
             if not PRIORITY_LABELS & set(issue.labels):
-                return refuse(f"follow-up #{n} has no priority:P1..P5 label")
+                return refuse(f"follow-up #{n} has no priority:P0..P5 label")
     except GitHubError as e:
         return refuse(f"GitHub error: {e}")
     with locked(path):
